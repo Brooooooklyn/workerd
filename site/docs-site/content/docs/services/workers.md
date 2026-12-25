@@ -57,6 +57,16 @@ isolate can temporarily exceed its limit, and the limit does not cap
 the total memory used by the process. A single allocation too large for
 V8 to retry can still stop the process.
 
+### Trade memory for CPU time
+
+V8 puts new objects into a young generation, which comes on top of the
+limit. Its maximum follows the limit: 24 MiB with a limit of 128 MiB,
+96 MiB above 384 MiB. If a Worker creates many objects per request, a
+larger one can save CPU time. For example, set
+`v8Flags = ["--max-semi-space-size=16"]` in `config.capnp`. V8 can then use
+three times that size, 48 MiB, in each isolate of the process. A Worker
+whose memory stays close to its limit can need more CPU time instead.
+
 ## Differences from Cloudflare
 
 - By default, workerd serves plain HTTP. To serve HTTPS, put a

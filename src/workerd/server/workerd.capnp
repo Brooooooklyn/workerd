@@ -1443,6 +1443,10 @@ struct Worker {
     # and can terminate the entire process if it runs out of memory. V8 can temporarily exceed
     # a positive limit. If GC cannot reclaim enough heap and external memory (ArrayBuffers,
     # Wasm), workerd restarts the isolate or unloads the dynamic Worker.
+    #
+    # V8's young generation, for new objects, comes on top of the limit. It takes at most a quarter
+    # of the limit, and at most 96 MiB. The V8 flag `--max-semi-space-size` (see `v8Flags`) sets a
+    # third of its maximum size, in MiB, for all isolates.
   }
 }
 

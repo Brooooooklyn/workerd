@@ -10627,6 +10627,23 @@ struct SerializationTestContext: public SerializationContextGlobalObject {
 };
 JSG_DECLARE_ISOLATE_TYPE(SerializationTestIsolate, SerializationTestContext);
 
+KJ_TEST("Server: the young generation grows with the memory limit, to a quarter of it at most") {
+  for (size_t mib: {32, 97, 128, 512, 3584}) {
+    auto limit = mib << 20;
+    auto enforcer = kj::refcounted<SingleTenantIsolateLimitEnforcer>(
+        limit, kj::Own<kj::CrossThreadPromiseFulfiller<void>>());
+    SerializationTestIsolate isolate(
+        v8System, kj::heap<jsg::IsolateObserver>(), enforcer->getCreateParams());
+    isolate.runInLockScope([&](SerializationTestIsolate::Lock& lock) {
+      v8::HeapStatistics stats;
+      lock.v8Isolate->GetHeapStatistics(&stats);
+      auto young = stats.heap_size_limit() - limit;
+      KJ_EXPECT(young >= kj::min(limit / 8, size_t{96} << 20), mib, young);
+      KJ_EXPECT(young <= limit / 4, mib, young);
+    });
+  }
+}
+
 KJ_TEST("Server: a single large old-generation allocation fits on V8's last retry") {
   auto enforcer = kj::refcounted<SingleTenantIsolateLimitEnforcer>(
       size_t{32} << 20, kj::Own<kj::CrossThreadPromiseFulfiller<void>>());
