@@ -195,6 +195,14 @@ jobs:
         uses: ./.github/actions/setup-runner
         with:
           GOOGLESOURCE_COOKIE: ${{ secrets.GOOGLESOURCE_COOKIE }}
+      - name: Free disk space on macOS
+        if: runner.os == 'macOS'
+        # The standard runner starts with about 40 GB of free storage, which a full build and its disk
+        # cache can use up. The simulators of the image take about 60 GB, and the build uses none.
+        run: |
+          df -m /System/Volumes/Data
+          xcrun simctl runtime delete all
+          df -m /System/Volumes/Data
       - name: Setup lld on macOS
         if: runner.os == 'macOS' && inputs.macos_use_lld
         run: |

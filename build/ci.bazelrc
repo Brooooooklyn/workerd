@@ -71,11 +71,6 @@ build:ci-linux --build_tag_filters=-off-by-default --//build/config:has_containe
 build:ci-linux-arm --build_tag_filters=-off-by-default --//build/config:has_container_engine
 
 build:ci-macOS --config=ci-disable-benchmarks
-# The standard macOS runner runs out of storage when linked binaries are stored in the disk cache as
-# well as in the output directory. The workflow drops cache entries over 100 MB before it saves the
-# cache, so most of them were never reused. The memory requirement is repeated from .bazelrc, in case
-# only the last --modify_execution_info counts.
-build:ci-macOS --modify_execution_info=CppLink=+resources:memory:4096,CppLink=+no-cache
 
 build:ci-macOS-debug --config=debug
 
