@@ -152,8 +152,14 @@ jobs:
           if [ "$HAS_CACHE_KEY" = false ]; then
             # Without the key, as in a fork, the remote cache answers reads but refuses uploads.
             # Bazel sends every refused file six times, and then doesn't keep the result in the disk
-            # cache either. On macOS it can also run out of network buffers and hang.
+            # cache either.
             BAZEL_REMOTE_ARGS="$BAZEL_REMOTE_ARGS --remote_upload_local_results=false"
+          fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            # The standard macOS runner has about 64 MB of network buffers, and each connection can
+            # take 4 MB of them. When Bazel's default of 100 connections uses them all up, the Bazel
+            # client also loses touch with its own server, and the job hangs until its time limit.
+            BAZEL_REMOTE_ARGS="$BAZEL_REMOTE_ARGS --remote_max_connections=8"
           fi
           if [ "$WANTS_BAZELFLARE" = true ]; then
             if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
