@@ -56,8 +56,12 @@ class SingleTenantIsolateLimitEnforcer final: public IsolateLimitEnforcer {
     v8::Isolate::CreateParams params;
     KJ_IF_SOME(limit, heapLimit) {
       params.constraints.set_max_old_generation_size_in_bytes(limit);
+      // The young generation comes on top of the limit. An eighth of it, which V8 can round up to
+      // a quarter, keeps that small. More than V8's own maximum (3 * 32 MiB) isn't useful, and too
+      // little costs CPU time: V8 then collects more often, and each time copies what the requests
+      // in progress still use. The V8 flag --max-semi-space-size overrides this.
       params.constraints.set_max_young_generation_size_in_bytes(
-          kj::min(limit / 8, size_t{8} << 20));
+          kj::min(limit / 8, size_t{96} << 20));
     }
     return params;
   }
