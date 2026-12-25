@@ -46,9 +46,10 @@ jobs:
             {
               name: macOS,
               arch: ARM64,
-              image: xcode-27-xlarge,
-              description: macos-15-xlarge,
+              image: xcode-27,
               use_lld: true,
+              # The standard macOS runner has 3 cores. Building V8 without a cache may exceed the default.
+              timeout_minutes: 300,
             },
             { name: windows, arch: X64, image: windows-2025-16core },
           ]
@@ -84,7 +85,7 @@ jobs:
           # due to resource constraints, exclude the macOS and x64 Linux debug runners for now.
           # linux-asan and arm64 linux-debug should provide sufficient coverage for building in the
           # debug configuration.
-          - os: { name: macOS, arch: ARM64, image: xcode-27-xlarge }
+          - os: { name: macOS, arch: ARM64, image: xcode-27 }
             config: { suffix: -debug }
       fail-fast: false
     name: test (${{ matrix.os.name }}, ${{ matrix.os.description || matrix.os.image }}${{matrix.config.suffix != '' && format(', {0}', matrix.config.suffix) || ''}})
@@ -99,6 +100,7 @@ jobs:
       extra_bazel_args: '--config=ci-test ${{ matrix.os.bazelflare && ''--config=ci-bazelflare'' || format(''--config=ci-{0}{1}'', matrix.os.name, matrix.config.suffix) }}'
       runner_extra_bazel_args: '--config=ci-test --config=ci-${{ matrix.os.name }}${{ matrix.config.suffix }}'
       macos_use_lld: ${{ matrix.os.use_lld || false }}
+      timeout_minutes: ${{ matrix.os.timeout_minutes || 120 }}
       bazelflare: ${{ matrix.os.bazelflare || false }}
     secrets:
       BAZEL_CACHE_KEY: ${{ secrets.BAZEL_CACHE_KEY }}

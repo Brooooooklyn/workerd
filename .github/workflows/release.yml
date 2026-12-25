@@ -90,19 +90,22 @@ jobs:
             target-arch: ARM64
             extra-targets: //src/workerd/server/tests/pgo-workload/...
           # Based on runner availability, we build both Apple Silicon and (cross-compiled) x86
-          # release binaries on the xcode-27-xlarge runner.
+          # release binaries on the xcode-27 runner.
           - title: macOS-x64
             os-name: macOS
-            # This configuration is used for cross-compiling – xcode-27-xlarge is Apple Silicon-based but
+            # This configuration is used for cross-compiling – xcode-27 is Apple Silicon-based but
             # we use it to compile the x64 release.
-            image: xcode-27-xlarge
+            image: xcode-27
             bazel-config: release_macos_cross_x86_64
             target-arch: X64
+            # The standard macOS runner has 3 cores. Building V8 without a cache may exceed the default.
+            timeout-minutes: 300
           - title: macOS-arm64
             os-name: macOS
-            image: xcode-27-xlarge
+            image: xcode-27
             bazel-config: release_macos_arm64
             target-arch: ARM64
+            timeout-minutes: 300
           - title: windows
             os-name: Windows
             image: windows-2025-16core
@@ -121,6 +124,7 @@ jobs:
       arch_name: ${{ matrix.target-arch }}
       upload_binary: true
       macos_use_lld: true
+      timeout_minutes: ${{ matrix.timeout-minutes || 120 }}
       # On release, generate a full WPT report...
       run_tests: true
       upload_test_logs: true
