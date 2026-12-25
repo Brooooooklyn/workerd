@@ -38,6 +38,10 @@ bazel_dep(name = "brotli", version = "1.2.1")
 # capnp-cpp
 http.archive(
     name = "capnp-cpp",
+    patch_strip = 1,
+    patches = [
+        "//:patches/capnproto/0001-Call-memcpy-and-memset-in-copyFrom-and-fill.patch",
+    ],
     sha256 = "7e9c2421f91d891c11b9e3d2923c38c022350469f60ae533ebf36b53dbde533b",
     strip_prefix = "capnproto-capnproto-628059e/c++",
     type = "tgz",

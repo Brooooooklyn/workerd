@@ -1,0 +1,173 @@
+Subject: Call memcpy() and memset() in ArrayPtr::copyFrom() and fill()
+
+Both are plain loops that rely on the compiler to replace them. Clang
+doesn't do that for copyFrom(): it ignores __restrict__ on local
+variables, so it can't prove that the arrays don't overlap. It keeps a
+loop, vectorized at best and one byte at a time if a profile says that
+the loop is rare or short. fill() loses its memset() when an ArrayPtr
+is passed in memory, as the bytes may then alias its size, and when
+loop idiom recognition is disabled.
+
+Call the functions directly for types that memcpy() can copy, and for
+fill() for those of one byte. Other types, and volatile ones, still use
+their assignment operators. copyFrom() already checks that the arrays
+don't overlap.
+
+---
+diff --git a/src/kj/common-test.c++ b/src/kj/common-test.c++
+index a5f7f96..ccd60df 100644
+--- a/src/kj/common-test.c++
++++ b/src/kj/common-test.c++
+@@ -1092,6 +1092,41 @@ KJ_TEST("kj::ArrayPtr fill") {
+   KJ_EXPECT("abcabcabca"_kjb == byteArray2);
+ }
+ 
++KJ_TEST("kj::ArrayPtr fill with one-byte types") {
++  // Types of one byte are filled with memset().
++
++  // only the given range is written
++  byte bytes[20]{};
++  arrayPtr(bytes).slice(2, 19).fill(0xff);
++  KJ_EXPECT(bytes[1] == 0);
++  for (auto b: arrayPtr(bytes).slice(2, 19)) {
++    KJ_EXPECT(b == 0xff);
++  }
++  KJ_EXPECT(bytes[19] == 0);
++
++  signed char chars[20]{};
++  arrayPtr(chars).fill(-1);
++  for (auto c: chars) {
++    KJ_EXPECT(c == -1);
++  }
++
++  bool bools[20]{};
++  arrayPtr(bools).fill(true);
++  for (auto b: bools) {
++    KJ_EXPECT(b);
++  }
++
++  enum class Color: uint8_t { RED = 1, GREEN = 200 };
++  Color colors[20]{};
++  arrayPtr(colors).fill(Color::GREEN);
++  for (auto c: colors) {
++    KJ_EXPECT(c == Color::GREEN);
++  }
++
++  // an empty array, whose pointer is null
++  ArrayPtr<byte>().fill(1);
++}
++
+ struct Std {};
+ 
+ template<typename T>
+@@ -1117,6 +1152,62 @@ KJ_TEST("ArrayPtr::copyFrom") {
+   arrayPtr(arr1).copyFrom(arr2);
+   KJ_EXPECT(arrayPtr(arr1) == arrayPtr(arr2));
+   KJ_EXPECT(arrayPtr(arr2) == arrayPtr(arr3));
++
++  // only the given range is written
++  int arr4[7]{};
++  arrayPtr(arr4).slice(1, 6).copyFrom(arr2);
++  KJ_EXPECT(arr4[0] == 0);
++  KJ_EXPECT(arrayPtr(arr4).slice(1, 6) == arrayPtr(arr2));
++  KJ_EXPECT(arr4[6] == 0);
++
++  // empty arrays, whose pointers are null
++  ArrayPtr<int>().copyFrom(nullptr);
++}
++
++KJ_TEST("ArrayPtr::fill and copyFrom use a type's own assignment operator") {
++  // A type that memcpy() can't copy, although it is one byte.
++  struct Counted {
++    byte value = 0;
++    byte assignments() const { return value >> 4; }
++    Counted() = default;
++    Counted(byte value): value(value) {}
++    Counted(const Counted&) = default;
++    Counted& operator=(const Counted& other) {
++      value = (other.value & 0x0f) + (value & 0xf0) + 0x10;
++      return *this;
++    }
++  };
++  static_assert(!canMemcpy<Counted>());
++
++  Counted dst[3];
++  arrayPtr(dst).fill(Counted(5));
++  for (auto& c: dst) {
++    KJ_EXPECT((c.value & 0x0f) == 5);
++    KJ_EXPECT(c.assignments() == 1);
++  }
++
++  const Counted src[3] = {1, 2, 3};
++  arrayPtr(dst).copyFrom(src);
++  for (size_t i = 0; i < 3; i++) {
++    KJ_EXPECT((dst[i].value & 0x0f) == i + 1);
++    KJ_EXPECT(dst[i].assignments() == 2);
++  }
++}
++
++KJ_TEST("ArrayPtr::fill and copyFrom with volatile types") {
++  volatile byte src[20]{};
++  arrayPtr(src).fill(7);
++  volatile byte dst[20]{};
++  arrayPtr(dst).slice(1, 19).copyFrom(arrayPtr(src).slice(1, 19));
++  KJ_EXPECT(dst[0] == 0);
++  for (size_t i = 1; i < 19; i++) {
++    KJ_EXPECT(dst[i] == 7);
++  }
++  KJ_EXPECT(dst[19] == 0);
++
++  volatile int ints[3]{};
++  arrayPtr(ints).fill(9);
++  KJ_EXPECT(ints[0] == 9 && ints[1] == 9 && ints[2] == 9);
+ }
+ 
+ // Verifies the expected values of kj::isDisallowedInCoroutine<T>
+diff --git a/src/kj/common.h b/src/kj/common.h
+index 92896fa..ef3607c 100644
+--- a/src/kj/common.h
++++ b/src/kj/common.h
+@@ -3131,9 +3131,20 @@ public:
+   inline void fill(T t) {
+     // Fill the area by copying t over every element.
+ 
+-    for (size_t i = 0; i < size_; i++) { ptr[i] = t; }
+-    // All modern compilers are smart enough to optimize this loop for simple T's.
+-    // libc++ std::fill doesn't have memset specialization either.
++    if constexpr (sizeof(T) == 1 && canMemcpy<T>() && canConvert<T*, void*>()) {
++      // Compilers usually turn the loop below into this memset() call, but not when their loop
++      // idiom recognition is disabled. memset() doesn't accept a null pointer, even for size zero.
++      // A pointer to a volatile type doesn't convert to void*, so volatile types keep the loop.
++      if (size_ != 0) {
++        unsigned char value;
++        memcpy(&value, &t, 1);
++        memset(static_cast<void*>(ptr), value, size_);  // NOLINT(*-ban-memset)
++      }
++    } else {
++      for (size_t i = 0; i < size_; i++) { ptr[i] = t; }
++      // Compilers vectorize this loop for simple T's.
++      // libc++ std::fill doesn't have memset specialization either.
++    }
+   }
+ 
+   inline void fill(ArrayPtr<const T> other) {
+@@ -3155,9 +3166,16 @@ public:
+     KJ_IREQUIRE(size_ == other.size(), "copy requires arrays of the same size",
+         size_, other.size());
+     KJ_IREQUIRE(!intersects(other), "copy memory area must not overlap");
+-    T* __restrict__ dst = begin();
+-    const T* __restrict__ src = other.begin();
+-    for (size_t s = size_, i = 0; i < s; i++) { dst[i] = src[i]; }
++    if constexpr (canMemcpy<T>() && canConvert<T*, void*>()) {
++      // As in fill(), don't rely on the compiler to replace the loop, and don't pass null pointers.
++      if (size_ != 0) {
++        memcpy(static_cast<void*>(ptr), other.begin(), size_ * sizeof(T));
++      }
++    } else {
++      T* __restrict__ dst = begin();
++      const T* __restrict__ src = other.begin();
++      for (size_t s = size_, i = 0; i < s; i++) { dst[i] = src[i]; }
++    }
+   }
+ 
+   inline void write(kj::ArrayPtr<const T> other) {
