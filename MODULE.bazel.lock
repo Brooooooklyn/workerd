@@ -403,7 +403,7 @@
     "//:build/exts/http.bzl%http": {
       "general": {
         "bzlTransitiveDigest": "lksDakQ95oEFORvJNz9h3HIeEU0Yq5LQHwzwcBqToDg=",
-        "usagesDigest": "3ucDwpjJpO7XFtu30c7TNXDZqCm+Ydp8TtUWhl6yupE=",
+        "usagesDigest": "rmUwamxB4TEegp+6Pu+jXo36QxR/Hq+bLSDbyQDMnSQ=",
         "recordedInputs": [
           "REPO_MAPPING:,bazel_tools bazel_tools",
           "REPO_MAPPING:,workerd "
@@ -422,9 +422,11 @@
               "patch_args": [],
               "patch_cmds": [],
               "patch_cmds_win": [],
-              "patch_strip": 0,
+              "patch_strip": 1,
               "patch_tool": "",
-              "patches": [],
+              "patches": [
+                "@@//:patches/capnproto/0001-Call-memcpy-and-memset-in-copyFrom-and-fill.patch"
+              ],
               "remote_file_integrity": {},
               "remote_file_urls": {},
               "remote_module_file_integrity": "",
